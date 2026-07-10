@@ -828,6 +828,26 @@ def request_params_to_args(
             first_field.field_info, "convert_underscores", True
         )
 
+    # Scalar (non-embedded BaseModel) params only need declared fields; the
+    # extras merge below is discarded before validation. Skip it for that path
+    # (query spam / many headers). Embedded header/query models still need it.
+    if not single_not_embedded_field:
+        for field in fields:
+            value = _get_multidict_value(field, received_params)
+            field_info = field.field_info
+            assert isinstance(field_info, params.Param), (
+                "Params must be subclasses of Param"
+            )
+            loc = (field_info.in_.value, get_validation_alias(field))
+            v_, errors_ = _validate_value_with_model_field(
+                field=field, value=value, values=values, loc=loc
+            )
+            if errors_:
+                errors.extend(errors_)
+            else:
+                values[field.name] = v_
+        return values, errors
+
     params_to_process: dict[str, Any] = {}
 
     processed_keys = set()
@@ -875,20 +895,6 @@ def request_params_to_args(
         )
         return {first_field.name: v_}, errors_
 
-    for field in fields:
-        value = _get_multidict_value(field, received_params)
-        field_info = field.field_info
-        assert isinstance(field_info, params.Param), (
-            "Params must be subclasses of Param"
-        )
-        loc = (field_info.in_.value, get_validation_alias(field))
-        v_, errors_ = _validate_value_with_model_field(
-            field=field, value=value, values=values, loc=loc
-        )
-        if errors_:
-            errors.extend(errors_)
-        else:
-            values[field.name] = v_
     return values, errors
 
 
