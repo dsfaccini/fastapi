@@ -736,6 +736,27 @@ async def solve_dependencies(
     )
 
 
+
+_IMMUTABLE_DEFAULT_TYPES = (type(None), bool, int, float, str, bytes, complex)
+
+
+def _copy_field_default(field: ModelField) -> Any:
+    """Return a per-request default, avoiding deepcopy for immutables/factories.
+
+    Mutable shared defaults (e.g. default=[]) still need deepcopy so callers
+    cannot mutate the FieldInfo-held object across requests.
+    """
+    field_info = field.field_info
+    default_factory = getattr(field_info, "default_factory", None)
+    if default_factory is not None:
+        # Fresh value every call; no deepcopy needed.
+        return field_info.get_default(call_default_factory=True)
+    default = field.default
+    if isinstance(default, _IMMUTABLE_DEFAULT_TYPES):
+        return default
+    return deepcopy(default)
+
+
 def _validate_value_with_model_field(
     *, field: ModelField, value: Any, values: dict[str, Any], loc: tuple[str, ...]
 ) -> tuple[Any, list[Any]]:
@@ -743,7 +764,7 @@ def _validate_value_with_model_field(
         if field.field_info.is_required():
             return None, [get_missing_field_error(loc=loc)]
         else:
-            return deepcopy(field.default), []
+            return _copy_field_default(field), []
     return field.validate(value, values, loc=loc)
 
 
@@ -778,7 +799,7 @@ def _get_multidict_value(
         if field.field_info.is_required():
             return
         else:
-            return deepcopy(field.default)
+            return _copy_field_default(field)
     return value
 
 
